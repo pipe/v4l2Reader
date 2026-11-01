@@ -47,10 +47,17 @@ public class MmapReadH264Lcc260 extends MmapReadH264 implements Encoder {
     static byte UVC_GET_LEN = (byte) 0x85;
     static byte H264_MODE_CBR = 1;
     static byte H264_MODE_VBR = 2;
-    //protected int controlDev;
 
+    private final MemorySegment controlQuerySeg;
+    private final MemorySegment tshortSeg;
+    private final MemorySegment xuBuf;
+
+    //protected int controlDev;
     public MmapReadH264Lcc260(String dev, int w, int h, int rate) throws Throwable {
         super(dev, w, h, rate);
+        controlQuerySeg = arena.allocate(uvc_xu_control_query);
+        tshortSeg = arena.allocate(2);
+        xuBuf = arena.allocate(XU_BUF_MAX);
         Log.info("managing encoder outputting h264 from " + dev);
     }
 
@@ -73,14 +80,18 @@ return 0;
 }
      */
     int xu_query(byte cs, byte query, short size, MemorySegment data) throws Throwable {
-        MemorySegment q = arena.allocate(uvc_xu_control_query);
-        q.set(JAVA_BYTE, uvc_xu_control_query.byteOffset(groupElement("unit")), XU_UNIT_ID);
-        q.set(JAVA_BYTE, uvc_xu_control_query.byteOffset(groupElement("selector")), cs);
-        q.set(JAVA_BYTE, uvc_xu_control_query.byteOffset(groupElement("query")), query);
-        q.set(JAVA_SHORT, uvc_xu_control_query.byteOffset(groupElement("size")), size);
-        q.set(ADDRESS, uvc_xu_control_query.byteOffset(groupElement("data")), data);
-        Log.verb("controlDev =" + videoDev);
-        int result = (int) ioctl.invoke(videoDev, UVCIOC_CTRL_QUERY, q);
+        //MemorySegment q = arena.allocate(uvc_xu_control_query);
+        int result = -1;
+        synchronized (controlQuerySeg) {
+            var q = controlQuerySeg;
+            q.set(JAVA_BYTE, uvc_xu_control_query.byteOffset(groupElement("unit")), XU_UNIT_ID);
+            q.set(JAVA_BYTE, uvc_xu_control_query.byteOffset(groupElement("selector")), cs);
+            q.set(JAVA_BYTE, uvc_xu_control_query.byteOffset(groupElement("query")), query);
+            q.set(JAVA_SHORT, uvc_xu_control_query.byteOffset(groupElement("size")), size);
+            q.set(ADDRESS, uvc_xu_control_query.byteOffset(groupElement("data")), data);
+            Log.verb("controlDev =" + videoDev);
+            result = (int) ioctl.invoke(videoDev, UVCIOC_CTRL_QUERY, q);
+        }
         Log.verb("xu_query(" + (int) cs + "," + (int) query + "," + size + ")->" + result);
         return result;
 
@@ -99,14 +110,18 @@ return (len > 0 && len <= XU_BUF_MAX) ? len : -1;
     
      */
     int xu_get_len(byte cs) throws Throwable {
-        MemorySegment b = arena.allocate(2);
-        int ret;
-        if (xu_query(cs, UVC_GET_LEN, (short) 2, b) < 0) {
-            throw new Exception("unexpected length ");
-        } else {
-            ByteBuffer bb = b.asByteBuffer().order(ByteOrder.LITTLE_ENDIAN);
-            int len = bb.getChar();
-            ret = (len > 0 && len <= XU_BUF_MAX) ? len : -1;
+        // MemorySegment b = arena.allocate(2);
+        int ret = -1;
+        synchronized (tshortSeg) {
+            MemorySegment b = tshortSeg;
+
+            if (xu_query(cs, UVC_GET_LEN, (short) 2, b) < 0) {
+                throw new Exception("unexpected length ");
+            } else {
+                ByteBuffer bb = b.asByteBuffer().order(ByteOrder.LITTLE_ENDIAN);
+                int len = bb.getChar();
+                ret = (len > 0 && len <= XU_BUF_MAX) ? len : -1;
+            }
         }
         return ret;
     }
@@ -132,12 +147,15 @@ return len;
             Log.debug("length was " + len + "expecting 2 or more");
             throw new Exception("unexpected length");
         }
-        MemorySegment b = arena.allocate(XU_BUF_MAX);
-        b.set(JAVA_BYTE, 0, XU_SWITCH_TAG);
-        b.set(JAVA_BYTE, 1, sub);
+        // MemorySegment b = arena.allocate(XU_BUF_MAX);
+        synchronized (xuBuf) {
+            MemorySegment b = xuBuf;
+            b.set(JAVA_BYTE, 0, XU_SWITCH_TAG);
+            b.set(JAVA_BYTE, 1, sub);
 
-        if (xu_query(cs, UVC_SET_CUR, (short) len, b) < 0) {
-            return -1;
+            if (xu_query(cs, UVC_SET_CUR, (short) len, b) < 0) {
+                len = -1;
+            }
         }
         return len;
     }
@@ -160,9 +178,13 @@ return xu_query(fd, cs, UVC_SET_CUR, len, b);
         if (len < n) {
             return -1;
         }
-        MemorySegment b = arena.allocate(XU_BUF_MAX);
-        b.asByteBuffer().put(0, data, 0, n);
-        return xu_query(cs, UVC_SET_CUR, (short) len, b);
+        //MemorySegment b = arena.allocate(XU_BUF_MAX);
+        synchronized (xuBuf) {
+            MemorySegment b = xuBuf;
+            b.asByteBuffer().put(0, data, 0, n);
+            len = xu_query(cs, UVC_SET_CUR, (short) len, b);
+        }
+        return len;
     }
 
     /*
@@ -184,13 +206,17 @@ return 0;
         if (len < n) {
             throw new Exception("invalid length");
         }
-        MemorySegment b = arena.allocate(XU_BUF_MAX);
-        if (xu_query(cs, UVC_GET_CUR, (short) len, b) < 0) {
-            throw new Exception("invalid UVC_GET_CUR");
-        }
         ByteBuffer ret = ByteBuffer.allocate(len);
-        var ba = b.asByteBuffer();
-        ret.put(0, ba, 0, len);
+
+        //MemorySegment b = arena.allocate(XU_BUF_MAX);
+        synchronized (xuBuf) {
+            MemorySegment b = xuBuf;
+            if (xu_query(cs, UVC_GET_CUR, (short) len, b) < 0) {
+                throw new Exception("invalid UVC_GET_CUR");
+            }
+            var ba = b.asByteBuffer();
+            ret.put(0, ba, 0, len);
+        }
         return ret;
     }
 
@@ -270,14 +296,13 @@ return 0;
 
     public void tweak() throws Throwable {
 
-            Log.debug("tweaking controls ");
-            Log.debug("h264 mode was " + (int) h264_get_mode());
-            Log.debug("set cbr");
-            h264_set_mode(H264_MODE_CBR);
-            Log.debug("h264 mode is " + (int) h264_get_mode());
-            h264_set_gop((char) 240);
-            Log.info("h264 gop is " + (int) h264_get_gop());
-
+        Log.debug("tweaking controls ");
+        Log.debug("h264 mode was " + (int) h264_get_mode());
+        Log.debug("set cbr");
+        h264_set_mode(H264_MODE_CBR);
+        Log.debug("h264 mode is " + (int) h264_get_mode());
+        h264_set_gop((char) 240);
+        Log.info("h264 gop is " + (int) h264_get_gop());
 
     }
 
