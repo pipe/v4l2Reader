@@ -6,6 +6,7 @@ package pe.pi.v4l2reader;
 
 import java.lang.foreign.GroupLayout;
 import java.lang.foreign.MemoryLayout;
+import java.lang.foreign.StructLayout;
 import java.lang.foreign.ValueLayout;
 import static java.lang.foreign.ValueLayout.ADDRESS;
 import static java.lang.foreign.ValueLayout.JAVA_BYTE;
@@ -20,7 +21,10 @@ import pe.pi.v4l2reader.mediaApi.mediaAPI;
  */
 public class V4l2Structs {
 
+    public static final int VIDEO_MAX_PLANES = 8;
+
     final static int V4L2_BUF_TYPE_VIDEO_CAPTURE = 1;
+    final static int V4L2_BUF_TYPE_VIDEO_CAPTURE_MPLANE = 9;
     final static int V4L2_FIELD_NONE = 1;
     final static int V4L2_PIX_FMT_NV12 = 0x3231564E; // 'NV12'
     final static int V4L2_PIX_FMT_YUYV = 0x56595559;
@@ -53,6 +57,13 @@ public class V4l2Structs {
     // };
     final static int V4L2_MEMORY_MMAP = 1;
     final static int V4L2_MEMORY_DMABUF = 4;
+
+    public static final StructLayout V4L2_PLANE_PIX_FORMAT = MemoryLayout.structLayout(
+            JAVA_INT.withName("sizeimage"),
+            JAVA_INT.withName("bytesperline"),
+            MemoryLayout.sequenceLayout(6, JAVA_SHORT).withName("reserved")
+    ).withName("v4l2_plane_pix_format");
+
     final public static GroupLayout v4l2_pix_format = MemoryLayout.structLayout(
             JAVA_INT.withName("width"),
             JAVA_INT.withName("height"),
@@ -66,6 +77,23 @@ public class V4l2Structs {
             JAVA_INT.withName("ycbcr_enc"),
             JAVA_INT.withName("quantization"),
             JAVA_INT.withName("xfer_func")
+    );
+    final public static GroupLayout v4l2_pix_format_mplane = MemoryLayout.structLayout(
+            JAVA_INT.withName("width"),
+            JAVA_INT.withName("height"),
+            JAVA_INT.withName("pixelformat"),
+            JAVA_INT.withName("field"),
+            JAVA_INT.withName("colorspace"),
+            MemoryLayout.sequenceLayout(VIDEO_MAX_PLANES, V4L2_PLANE_PIX_FORMAT).withName("plane_fmt"),
+            JAVA_BYTE.withName("num_planes"),
+            JAVA_BYTE.withName("flags"),
+            MemoryLayout.unionLayout(
+                    JAVA_BYTE.withName("ycbcr_enc"),
+                    JAVA_BYTE.withName("hsv_enc")
+            ).withName("enc"),
+            JAVA_BYTE.withName("quantization"),
+            JAVA_BYTE.withName("xfer_func"),
+            MemoryLayout.sequenceLayout(7, JAVA_BYTE).withName("reserved")
     );
     public static GroupLayout v4l2_requestbuffers = MemoryLayout.structLayout(
             JAVA_INT.withName("count"),
@@ -93,9 +121,18 @@ public class V4l2Structs {
     public static GroupLayout v4l2_format = MemoryLayout.structLayout(
             JAVA_INT.withName("type"),
             MemoryLayout.paddingLayout(4), // Align union to 8 bytes
-            v4l2_pix_format.withName("pix"),
-            MemoryLayout.paddingLayout(200 - v4l2_pix_format.byteSize()) // pad to full union size
+            MemoryLayout.unionLayout(
+                    v4l2_pix_format.withName("pix"),
+                    v4l2_pix_format_mplane.withName("pix_mp"),
+                    /*V4L2_WINDOW.withName("win"),
+                    V4L2_VBI_FORMAT.withName("vbi"),
+                    V4L2_SLICED_VBI_FORMAT.withName("sliced"),
+                    V4L2_SDR_FORMAT.withName("sdr"),
+                    V4L2_META_FORMAT.withName("meta"),*/
+                    MemoryLayout.sequenceLayout(200, JAVA_BYTE).withName("raw_data")
+            ).withName("fmt")
     );
+
     /*
     struct v4l2_fract {
         __u32   numerator;

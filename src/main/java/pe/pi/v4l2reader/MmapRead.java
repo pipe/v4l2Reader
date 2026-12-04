@@ -76,7 +76,7 @@ public class MmapRead extends V4l2Ioctls implements MmapReader, ControlMapper {
     public void videoEnable(boolean enable) throws Throwable {
 
         long act = enable ? VIDIOC_STREAMON : VIDIOC_STREAMOFF;
-        int ret = (int) ioctl.invoke(videoDev, act, videoCapture);
+        int ret = (int) ioctl.invoke(capturedErrno, videoDev, act, videoCapture);
         if (ret < 0) {
             Log.error("Unable to " + (enable ? "start" : "stop") + " streaming ");
         } else {
@@ -149,9 +149,10 @@ ioctl(fd, VIDIOC_S_PARM, &streamparm);
         param.set(JAVA_INT,
                 v4l2_capture_streamparm.byteOffset(groupElement("timeperframe"), groupElement("denominator")),
                 fr);
-        int result = (int) ioctl.invoke(fd, VIDIOC_S_PARM, param);
+        int result = (int) ioctl.invoke(capturedErrno, fd, VIDIOC_S_PARM, param);
         if (result < 0) {
             Log.error("ioctl VIDIOC_S_PARM failed");
+            printErrnoCode("setSpeed");
         } else {
             Log.info("speed set successfully!");
         }
@@ -162,15 +163,17 @@ ioctl(fd, VIDIOC_S_PARM, &streamparm);
         // Allocate and populate the v4l2_format structure
         MemorySegment fmt = arena.allocate(v4l2_format);
         fmt.set(JAVA_INT, v4l2_format.byteOffset(groupElement("type")), V4L2_BUF_TYPE_VIDEO_CAPTURE);
-        fmt.set(JAVA_INT, v4l2_format.byteOffset(groupElement("pix"), groupElement("width")), width);
-        fmt.set(JAVA_INT, v4l2_format.byteOffset(groupElement("pix"), groupElement("height")), height);
-        fmt.set(JAVA_INT, v4l2_format.byteOffset(groupElement("pix"), groupElement("pixelformat")), format);
-        fmt.set(JAVA_INT, v4l2_format.byteOffset(groupElement("pix"), groupElement("field")), V4L2_FIELD_NONE);
+        fmt.set(JAVA_INT, v4l2_format.byteOffset(groupElement("fmt"),groupElement("pix"), groupElement("width")), width);
+        fmt.set(JAVA_INT, v4l2_format.byteOffset(groupElement("fmt"),groupElement("pix"), groupElement("height")), height);
+        fmt.set(JAVA_INT, v4l2_format.byteOffset(groupElement("fmt"),groupElement("pix"), groupElement("pixelformat")), format);
+        fmt.set(JAVA_INT, v4l2_format.byteOffset(groupElement("fmt"),groupElement("pix"), groupElement("field")), V4L2_FIELD_NONE);
 
-        int result = (int) ioctl.invoke(fd, VIDIOC_S_FMT, fmt);
+        int result = (int) ioctl.invoke(capturedErrno, fd, VIDIOC_S_FMT, fmt);
 
         if (result < 0) {
             Log.error("ioctl VIDIOC_S_FMT failed");
+            this.printErrnoCode("setFormat");
+
         } else {
             Log.info("Format set successfully!");
         }
@@ -182,16 +185,17 @@ ioctl(fd, VIDIOC_S_PARM, &streamparm);
         MemorySegment req = arena.allocate(v4l2_requestbuffers);
 
         // Set values
-        req.set(JAVA_INT, v4l2_requestbuffers.byteOffset(groupElement("count")), 6); // request 4 buffers
+        req.set(JAVA_INT, v4l2_requestbuffers.byteOffset(groupElement("count")), 4); // request 4 buffers
         req.set(JAVA_INT, v4l2_requestbuffers.byteOffset(groupElement("type")), V4L2_BUF_TYPE_VIDEO_CAPTURE);
         req.set(JAVA_INT, v4l2_requestbuffers.byteOffset(groupElement("memory")), V4L2_MEMORY_MMAP);
         req.set(JAVA_INT, v4l2_requestbuffers.byteOffset(groupElement("capabilities")), 0);
         req.set(JAVA_INT, v4l2_requestbuffers.byteOffset(groupElement("flags")), 0);
 
-        int result = (int) ioctl.invoke(fd, VIDIOC_REQBUFS, req);
+        int result = (int) ioctl.invoke(capturedErrno, fd, VIDIOC_REQBUFS, req);
         int count = -1;
         if (result < 0) {
             Log.error("VIDIOC_REQBUFS failed");
+            this.printErrnoCode("requestCaptureBuffers");
         } else {
             count = req.get(JAVA_INT, v4l2_requestbuffers.byteOffset(groupElement("count")));
             Log.verb("Requested MMAP buffers: " + count);
@@ -219,7 +223,7 @@ ioctl(fd, VIDIOC_S_PARM, &streamparm);
                 do {
                     Log.debug("invoke ioctl " + VIDIOC_QUERY_EXT_CTRL);
 
-                    result = (int) ioctl.invoke(videoDev, VIDIOC_QUERY_EXT_CTRL, q);
+                    result = (int) ioctl.invoke(capturedErrno, videoDev, VIDIOC_QUERY_EXT_CTRL, q);
                     Log.debug("result is " + result);
 
                     if (result == 0) {
@@ -274,16 +278,16 @@ ioctl(fd, VIDIOC_S_PARM, &streamparm);
         }
 
         int dq() throws Throwable {
-            int res = (int) ioctl.invoke(videoDev, VIDIOC_DQBUF, buf);
+            int res = (int) ioctl.invoke(capturedErrno, videoDev, VIDIOC_DQBUF, buf);
             return res;
         }
 
         int eq() throws Throwable {
-            return (int) ioctl.invoke(videoDev, VIDIOC_QBUF, buf);
+            return (int) ioctl.invoke(capturedErrno, videoDev, VIDIOC_QBUF, buf);
         }
 
         int query() throws Throwable {
-            return (int) ioctl.invoke(videoDev, VIDIOC_QUERYBUF, buf);
+            return (int) ioctl.invoke(capturedErrno, videoDev, VIDIOC_QUERYBUF, buf);
         }
 
         private void unmap(MemorySegment s) throws Throwable {
@@ -376,7 +380,7 @@ ioctl(fd, VIDIOC_S_PARM, &streamparm);
     public void stop() throws Throwable {
 
         Log.debug("stop streaming (if we are)");
-        int res = (int) ioctl.invoke(videoDev, VIDIOC_STREAMOFF, videoCapture);
+        int res = (int) ioctl.invoke(capturedErrno, videoDev, VIDIOC_STREAMOFF, videoCapture);
         if (res < 0) {
             Log.error("VIDIOC_STREAMOFF failed");
         }
@@ -396,7 +400,7 @@ ioctl(fd, VIDIOC_S_PARM, &streamparm);
             adev = args[0];
         }
         try {
-            var mmap = new MmapRead(adev) {
+            var mmap = new MmapRead(adev) /*{
                 @Override
                 public int setup(int framerate, int format) throws Throwable {
                     // Define native methods
@@ -419,10 +423,11 @@ ioctl(fd, VIDIOC_S_PARM, &streamparm);
                     return fd;
                 }
 
-            };
+            };*/;
             mmap.getMapOfControls();
         } catch (Throwable t) {
             Log.error("cant open " + adev);
+            t.printStackTrace();
         }
     }
 
@@ -433,7 +438,7 @@ ioctl(fd, VIDIOC_S_PARM, &streamparm);
             MemorySegment ctrl = arena.allocate(v4l2_control);
             ctrl.set(JAVA_INT, v4l2_control.byteOffset(groupElement("id")), cont);
 
-            int rc = (int) ioctl.invoke(videoDev, VIDIOC_G_CTRL, ctrl);
+            int rc = (int) ioctl.invoke(capturedErrno, videoDev, VIDIOC_G_CTRL, ctrl);
 
             if (rc < 0) {
                 throw new IOException("VIDIOC_G_CTRL failed");
@@ -455,7 +460,7 @@ ioctl(fd, VIDIOC_S_PARM, &streamparm);
             ctrl.set(JAVA_INT, v4l2_control.byteOffset(groupElement("id")), cont);
             ctrl.set(JAVA_INT, v4l2_control.byteOffset(groupElement("value")), value);
 
-            int rc = (int) ioctl.invoke(videoDev, VIDIOC_S_CTRL, ctrl);
+            int rc = (int) ioctl.invoke(capturedErrno, videoDev, VIDIOC_S_CTRL, ctrl);
 
             if (rc < 0) {
                 throw new IOException("VIDIOC_S_CTRL failed");

@@ -90,7 +90,7 @@ return 0;
             q.set(JAVA_SHORT, uvc_xu_control_query.byteOffset(groupElement("size")), size);
             q.set(ADDRESS, uvc_xu_control_query.byteOffset(groupElement("data")), data);
             Log.verb("controlDev =" + videoDev);
-            result = (int) ioctl.invoke(videoDev, UVCIOC_CTRL_QUERY, q);
+            result = (int) ioctl.invoke(ccs,videoDev, UVCIOC_CTRL_QUERY, q);
         }
         Log.verb("xu_query(" + (int) cs + "," + (int) query + "," + size + ")->" + result);
         return result;
